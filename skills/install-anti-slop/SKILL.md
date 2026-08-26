@@ -1,6 +1,6 @@
 ---
 name: install-anti-slop
-description: Install and configure the generic and optional Effect anti-slop Oxlint plugins in a local TypeScript or JavaScript repository. Use whenever a user asks to add anti-slop lint rules, copy the anti-slop plugin, configure opinionated Oxlint rules, or migrate an existing local anti-slop setup.
+description: Install and configure the generic and optional Effect anti-slop Oxlint plugins, plus a complexity baseline of built-in Oxlint rules, in a local TypeScript or JavaScript repository. Use whenever a user asks to add anti-slop lint rules, copy the anti-slop plugin, configure opinionated Oxlint rules, or migrate an existing local anti-slop setup.
 ---
 
 # Install anti-slop
@@ -77,6 +77,32 @@ Install the bundled Oxlint plugin into the current repository and integrate it w
      "anti-slop/require-safety-comment-for-type-assertion": "error"
    }
    ```
+
+   Also enable the complexity baseline. These are Oxlint's built-in ESLint rules, so they need no plugin; they cap the size and branching of a unit rather than its types:
+
+   ```json
+   {
+     "complexity": ["error", { "max": 10 }],
+     "max-depth": ["error", { "max": 4 }],
+     "max-nested-callbacks": ["error", { "max": 3 }],
+     "max-params": ["error", { "max": 4 }],
+     "max-lines-per-function": ["error", { "max": 80, "skipBlankLines": true, "skipComments": true }],
+     "max-lines": ["error", { "max": 400, "skipBlankLines": true, "skipComments": true }]
+   }
+   ```
+
+   Test files are excluded from `max-lines-per-function` and `max-nested-callbacks` only: a `describe` block is one function by design. Add an override that matches the repository's test layout, for example:
+
+   ```json
+   "overrides": [
+     {
+       "files": ["**/*.test.*", "**/*.spec.*", "test/**", "tests/**"],
+       "rules": { "max-lines-per-function": "off", "max-nested-callbacks": "off" }
+     }
+   ]
+   ```
+
+   Keep the thresholds. `complexity` 10 is McCabe's original limit — ESLint's default of 20 lets a function hold two of those. `max-depth` 4 and `max-nested-callbacks` 3 stop the arrow-shaped code that hides early returns. `max-params` 4 is where a signature stops being readable at the call site — resolve it with a named owner type, not an anonymous options bag, because `no-object-parameters` rejects those. `max-lines-per-function` 80 and `max-lines` 400 count code only, so comments and blank lines never force a split. A finding is a unit to split, not a threshold to raise; raise one only when the user says so.
 
    If the repository declares `effect` in a package manifest, or the user explicitly requests Effect rules, also register the opt-in Effect plugin:
 

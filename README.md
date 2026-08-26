@@ -69,6 +69,23 @@ export default defineConfig({
 
 The same `ignorePatterns`, `jsPlugins`, and rules work under `lint` in a Vite+ config. Merge the ignore patterns into Vite+'s `fmt.ignorePatterns` as well so `vp check` does not reformat installed agent assets or the vendored plugin. Preserve existing ignores and add any other project-local agent tooling directories detected in the repository; do not broadly ignore every dot-directory.
 
+### Complexity baseline
+
+The plugin covers evidence and typing; size and branching come from Oxlint's built-in ESLint rules. Enable them beside the plugin rules:
+
+```ts
+rules: {
+  "complexity": ["error", { max: 10 }],
+  "max-depth": ["error", { max: 4 }],
+  "max-nested-callbacks": ["error", { max: 3 }],
+  "max-params": ["error", { max: 4 }],
+  "max-lines-per-function": ["error", { max: 80, skipBlankLines: true, skipComments: true }],
+  "max-lines": ["error", { max: 400, skipBlankLines: true, skipComments: true }]
+}
+```
+
+Turn `max-lines-per-function` and `max-nested-callbacks` off for test files with an `overrides` entry; a `describe` block is one function by design. The thresholds are deliberate: `complexity` 10 is McCabe's limit (ESLint defaults to 20), depth 4 and callbacks 3 keep control flow flat, `max-params` 4 keeps call sites readable without pushing arguments into an anonymous options bag, and the line caps count code only. Split the unit instead of raising a threshold.
+
 ### Optional Effect rules
 
 Effect-specific rules live in a separate plugin so projects that do not use Effect do not inherit Effect architecture policy. Register the Effect entry point only in repositories that use Effect:
