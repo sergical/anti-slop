@@ -51,6 +51,7 @@ export default defineConfig({
   ],
   rules: {
     "anti-slop/no-chained-type-assertions": "error",
+    "anti-slop/no-comments": "error",
     "anti-slop/no-conditional-empty-object-spread": "error",
     "anti-slop/no-known-value-widening": "error",
     "anti-slop/no-module-mocking": "error",
@@ -88,6 +89,10 @@ rules: {
 
 Turn `max-lines-per-function` and `max-nested-callbacks` off for test files with an `overrides` entry; a `describe` block is one function by design. The thresholds are deliberate: `complexity` 10 is McCabe's limit (ESLint defaults to 20), depth 4 and callbacks 3 keep control flow flat, `max-params` 4 keeps call sites readable without pushing arguments into an anonymous options bag, and the line caps count code only. Split the unit instead of raising a threshold.
 
+### Optional React rules
+
+Effects and timers need judgment to use well, so product code gets them only through a small set of shared hooks. Built-in rules enforce it: `no-restricted-imports` for `useEffect` and `useLayoutEffect`, `no-restricted-properties` for `React.useEffect`, and `no-restricted-globals` for `setTimeout`, `setInterval`, `requestAnimationFrame` and `requestIdleCallback`, in an override that excludes the hooks directories. The install skill has the full block.
+
 ### Optional Effect rules
 
 Effect-specific rules live in a separate plugin so projects that do not use Effect do not inherit Effect architecture policy. Register the Effect entry point only in repositories that use Effect:
@@ -112,6 +117,7 @@ export default defineConfig({
 ### Generic rules
 
 - `no-chained-type-assertions` — rejects nested `as` and angle-bracket assertions that fabricate evidence; chains made only of `as const` remain valid.
+- `no-comments` — rejects comments, which nothing checks, so they go stale and give the next change an excuse. Tool directives, doc comments on exported API and its members, a leading licence header, a safety marker that sits before a type assertion, and comments that match an `allow` pattern (by default a link) remain valid. It offers a suggestion that deletes the comment and has no autofix, because a comment that records a real constraint should become a type, a test or a lint rule first.
 - `no-conditional-empty-object-spread` — reports object spreads that use a conditional `{}` branch to omit fields. It intentionally has no autofix because omission is not equivalent to assigning `undefined`.
 - `no-known-value-widening` — rejects known expressions flowing into explicit `unknown`, `object`, anonymous-object, or open-dictionary targets, including known arguments passed to local `unknown` type predicates. Empty dictionary accumulators and finite-key `Record` targets remain valid.
 - `no-module-mocking` — rejects Vitest and Jest `mock`, `doMock`, and `unstable_mockModule` calls in favor of real dependency seams.
@@ -143,6 +149,40 @@ Each snippet below is rejected by the named rule.
 
 ```ts
 const user = input as object as User;
+```
+
+### `no-comments`
+
+```ts
+// HACK: wait until the store settles
+setTimeout(refresh, 50);
+```
+
+Delete the comment and fix what it excuses. A comment that says what the code does becomes a better name; one that records a constraint becomes a type, a test or a lint rule. These stay valid:
+
+```ts
+// eslint-disable-next-line no-console
+console.log(report);
+
+/** Parses a user id from a route parameter. */
+export function parseUserId(value: string): UserId {
+  if (!/^usr_[a-z0-9]+$/u.test(value)) throw new Error("Not a user id.");
+  // SAFETY: The pattern above matched the whole string.
+  return value as UserId;
+}
+
+// Safari drops this event in private windows: https://bugs.webkit.org/show_bug.cgi?id=1
+```
+
+A note about behaviour forced by something outside the code must match an `allow` pattern. The default is a link. Add a repository's own reference format, or pass an empty list to ban such notes too. `markers` takes the same values as `require-safety-comment-for-type-assertion`:
+
+```json
+{
+  "anti-slop/no-comments": [
+    "error",
+    { "allow": ["https?://\\S", "ADR-\\d+"], "markers": ["SAFETY"] }
+  ]
+}
 ```
 
 ### `no-conditional-empty-object-spread`

@@ -61,6 +61,7 @@ Install the bundled Oxlint plugin into the current repository and integrate it w
    ```json
    {
      "anti-slop/no-chained-type-assertions": "error",
+     "anti-slop/no-comments": "error",
      "anti-slop/no-conditional-empty-object-spread": "error",
      "anti-slop/no-known-value-widening": "error",
      "anti-slop/no-module-mocking": "error",
@@ -76,6 +77,12 @@ Install the bundled Oxlint plugin into the current repository and integrate it w
      "anti-slop/no-widen-then-assert": "error",
      "anti-slop/require-safety-comment-for-type-assertion": "error"
    }
+   ```
+
+   `no-comments` rejects every comment except tool directives, doc comments on exported API, a leading licence header, a safety marker that sits before a type assertion, and comments that match its `allow` option (by default a link). Resolve each finding by reading it: delete a comment that repeats the code, rename or extract when it explains what the code does, turn a constraint into a type, a test or a lint rule, and fix the cause when it excuses a workaround. Its delete suggestion is for comments you have read; do not apply it to a whole repository unread. Do not add a link to keep a comment that is not about something outside the code. When the repository cites decisions by an id such as `ADR-0157`, add that pattern to `allow`:
+
+   ```json
+   { "anti-slop/no-comments": ["error", { "allow": ["https?://\\S", "ADR-\\d+"] }] }
    ```
 
    Also enable the complexity baseline. These are Oxlint's built-in ESLint rules, so they need no plugin; they cap the size and branching of a unit rather than its types:
@@ -103,6 +110,34 @@ Install the bundled Oxlint plugin into the current repository and integrate it w
    ```
 
    Keep the thresholds. `complexity` 10 is McCabe's original limit — ESLint's default of 20 lets a function hold two of those. `max-depth` 4 and `max-nested-callbacks` 3 stop the arrow-shaped code that hides early returns. `max-params` 4 is where a signature stops being readable at the call site — resolve it with a named owner type, not an anonymous options bag, because `no-object-parameters` rejects those. `max-lines-per-function` 80 and `max-lines` 400 count code only, so comments and blank lines never force a split. A finding is a unit to split, not a threshold to raise; raise one only when the user says so.
+
+   If the repository declares `react` in a package manifest, also keep effects and timers inside a small set of shared hooks. Both need judgment to use well, so product code gets them only through named hooks. This uses built-in rules and needs no plugin. Name the repository's real hooks directories in `excludeFiles`, and make each message say what to use instead:
+
+   ```json
+   "overrides": [
+     {
+       "files": ["src/**/*.ts", "src/**/*.tsx"],
+       "excludeFiles": ["src/hooks/**"],
+       "rules": {
+         "no-restricted-imports": ["error", { "paths": [
+           { "name": "react", "importNames": ["useEffect", "useLayoutEffect"], "message": "Effects live in src/hooks. Use a shared hook from there, or derive the value during render." }
+         ] }],
+         "no-restricted-properties": ["error",
+           { "object": "React", "property": "useEffect", "message": "Effects live in src/hooks." },
+           { "object": "React", "property": "useLayoutEffect", "message": "Effects live in src/hooks." }
+         ],
+         "no-restricted-globals": ["error", { "checkGlobalObject": true, "globals": [
+           { "name": "setTimeout", "message": "Timers live in src/hooks. Use a shared hook from there." },
+           { "name": "setInterval", "message": "Timers live in src/hooks. Use a shared hook from there." },
+           { "name": "requestAnimationFrame", "message": "Timers live in src/hooks. Use a shared hook from there." },
+           { "name": "requestIdleCallback", "message": "Timers live in src/hooks. Use a shared hook from there." }
+         ] }]
+       }
+     }
+   ]
+   ```
+
+   Scope `files` to interface code; a server's retry timer is not what this is for. `checkGlobalObject` also rejects `window.setTimeout` and the same call on `globalThis` or `self`. A namespace import of `react` is rejected in these files too, so use named imports. Resolve a finding by deleting an effect that only derives state or reacts to an event, or by replacing it with a hook that several components share. Do not move one effect into its own hook file to pass the rule, and do not add files to `excludeFiles` one by one.
 
    If the repository declares `effect` in a package manifest, or the user explicitly requests Effect rules, also register the opt-in Effect plugin:
 
