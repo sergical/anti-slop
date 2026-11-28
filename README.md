@@ -166,6 +166,7 @@ console.log(report);
 
 /** Parses a user id from a route parameter. */
 export function parseUserId(value: string): UserId {
+  if (!/^usr_[a-z0-9]+$/u.test(value)) throw new Error("Not a user id.");
   // SAFETY: The pattern above matched the whole string.
   return value as UserId;
 }

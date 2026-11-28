@@ -28,6 +28,11 @@ tester.run("anti-slop/no-comments", noCommentsRule, {
     "/** Parses a user id. */\nfunction parse() {}\nexport { parse };",
     "export interface User {\n  /** Stable across renames. */\n  id: string;\n}",
     "export class Runner {\n  /** Runs once. */\n  run() {}\n}",
+    "// Copyright 2026 Example.\n// SPDX-License-Identifier: MIT\nconst count = 1;",
+    "/**\n * @jest-environment jsdom\n */\nconst count = 1;",
+    '/* eslint "no-console": "off" */\nconsole.log(1);',
+    "// prettier-ignore\nconst grid = [1, 0, 0, 1];",
+    "export const api = {\n  /** Returns the current status. */\n  status() {\n    return 1;\n  },\n};",
     "// SAFETY: The parser checked the brand.\nconst id = value as UserId;",
     "// Safari drops this event: https://bugs.webkit.org/show_bug.cgi?id=1\nconst count = 1;",
     {
@@ -66,6 +71,22 @@ tester.run("anti-slop/no-comments", noCommentsRule, {
     {
       code: "/* Copyright 2026 Example. */\n// Set the count.\nconst count = 1;",
       errors: [error],
+    },
+    {
+      code: "// TODO: check the license before shipping\nconst count = 1;",
+      errors: [error],
+    },
+    {
+      code: "// prettier-ignore is here because the formatter breaks this layout.\nconst count = 1;",
+      errors: [error],
+    },
+    {
+      code: "export function run() {\n  interface Internal {\n    /** A local member. */\n    id: string;\n  }\n}",
+      errors: [error],
+    },
+    {
+      code: "// SAFETY: https://example.com/why\nconst count = 1;",
+      errors: [{ messageId: "unattachedMarker" }],
     },
     {
       code: "// SAFETY: There is nothing to justify here.\nconst count = 1;",

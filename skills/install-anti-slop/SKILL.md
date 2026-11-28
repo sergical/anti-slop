@@ -126,18 +126,18 @@ Install the bundled Oxlint plugin into the current repository and integrate it w
            { "object": "React", "property": "useEffect", "message": "Effects live in src/hooks." },
            { "object": "React", "property": "useLayoutEffect", "message": "Effects live in src/hooks." }
          ],
-         "no-restricted-globals": ["error",
+         "no-restricted-globals": ["error", { "checkGlobalObject": true, "globals": [
            { "name": "setTimeout", "message": "Timers live in src/hooks. Use a shared hook from there." },
            { "name": "setInterval", "message": "Timers live in src/hooks. Use a shared hook from there." },
            { "name": "requestAnimationFrame", "message": "Timers live in src/hooks. Use a shared hook from there." },
            { "name": "requestIdleCallback", "message": "Timers live in src/hooks. Use a shared hook from there." }
-         ]
+         ] }]
        }
      }
    ]
    ```
 
-   Scope `files` to interface code; a server's retry timer is not what this is for. A namespace import of `react` is rejected in these files too, so use named imports. Resolve a finding by deleting an effect that only derives state or reacts to an event, or by replacing it with a hook that several components share. Do not move one effect into its own hook file to pass the rule, and do not add files to `excludeFiles` one by one.
+   Scope `files` to interface code; a server's retry timer is not what this is for. `checkGlobalObject` also rejects `window.setTimeout` and the same call on `globalThis` or `self`. A namespace import of `react` is rejected in these files too, so use named imports. Resolve a finding by deleting an effect that only derives state or reacts to an event, or by replacing it with a hook that several components share. Do not move one effect into its own hook file to pass the rule, and do not add files to `excludeFiles` one by one.
 
    If the repository declares `effect` in a package manifest, or the user explicitly requests Effect rules, also register the opt-in Effect plugin:
 

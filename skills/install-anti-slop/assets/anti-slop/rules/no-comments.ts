@@ -15,16 +15,17 @@ const DEFAULT_ALLOWED_PATTERNS = [String.raw`https?://\S`] as const;
 
 const directivePatterns: readonly RegExp[] = [
   /^(?:eslint|oxlint)-(?:disable|enable|env)\b/u,
-  /^eslint\s+[\w@/-]+\s*:/u,
+  /^eslint\s+["']?[\w@/-]+["']?\s*:/u,
   /^@ts-(?:expect-error|ignore|check|nocheck)\b/u,
-  /^(?:biome-ignore|prettier-ignore|oxfmt-ignore|dprint-ignore|deno-lint-ignore|deno-fmt-ignore)\b/u,
-  /^(?:v8|c8|istanbul) ignore\b/u,
-  /^node:coverage\b/u,
+  /^(?:prettier-ignore(?:-start|-end)?|oxfmt-ignore|dprint-ignore(?:-file)?|@vite-ignore)$/u,
+  /^biome-ignore(?:-all|-start|-end)?\s+(?:lint|format|assist|syntax)\b/u,
+  /^deno-(?:lint|fmt)-ignore(?:-file)?(?:\s+[\w-]+)*$/u,
+  /^(?:v8|c8|istanbul) ignore (?:next|start|stop|file|if|else)\b/u,
+  /^node:coverage (?:disable|enable|ignore next)\b/u,
   /^@(?:vitest|jest)-environment\b/u,
   /^@jsx(?:ImportSource|Runtime|Frag)?\b/u,
   /^[#@]__[A-Z_]+__$/u,
   /^(?:webpack|turbopack)[A-Z]\w*\s*:/u,
-  /^@vite-ignore\b/u,
   /^[#@]\s*sourceMappingURL=/u,
 ];
 
@@ -35,7 +36,9 @@ const blockOnlyDirectivePatterns: readonly RegExp[] = [
 
 const tripleSlashDirective = /^\/\s*<(?:reference|amd-module|amd-dependency)\b/u;
 
-const licencePattern = /copyright|licen[cs]e|spdx-/iu;
+const licencePattern = /\bcopyright\b|©|SPDX-License-Identifier:|@licen[cs]e\b|\blicen[cs]ed under\b/iu;
+
+const nextLinePattern = /^\r?\n[ \t]*$/u;
 
 const exportKinds = new Set([
   "ExportAllDeclaration",
@@ -47,6 +50,7 @@ const exportKinds = new Set([
 const memberKinds = new Set([
   "AccessorProperty",
   "MethodDefinition",
+  "Property",
   "PropertyDefinition",
   "TSCallSignatureDeclaration",
   "TSConstructSignatureDeclaration",
@@ -54,6 +58,14 @@ const memberKinds = new Set([
   "TSIndexSignature",
   "TSMethodSignature",
   "TSPropertySignature",
+]);
+
+const scopeBoundaryKinds = new Set([
+  "ArrowFunctionExpression",
+  "BlockStatement",
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "StaticBlock",
 ]);
 
 function configuredAllowedPatterns(option: unknown): readonly string[] {
@@ -69,18 +81,33 @@ function configuredAllowedPatterns(option: unknown): readonly string[] {
 
 function isDirective(comment: Comment): boolean {
   if (comment.type === "Line" && tripleSlashDirective.test(comment.value)) return true;
-  const text = comment.value.replace(/^[*!]+/u, "").trim();
+  const text = comment.value
+    .split("\n")
+    .map((line) => line.replace(/^\s*[*!]+\s?/u, ""))
+    .join("\n")
+    .trim();
   if (directivePatterns.some((pattern) => pattern.test(text))) return true;
   return (
     comment.type === "Block" && blockOnlyDirectivePatterns.some((pattern) => pattern.test(text))
   );
 }
 
-function isLicenceHeader(sourceText: string, comment: Comment, earlier: readonly Comment[]): boolean {
-  if (earlier.some((other) => other.type !== "Shebang")) return false;
-  const start = earlier.at(-1)?.end ?? 0;
-  if (sourceText.slice(start, comment.start).trim().length > 0) return false;
-  return licencePattern.test(comment.value);
+function licenceHeader(sourceText: string, comments: readonly Comment[]): readonly Comment[] {
+  const first = comments.findIndex((comment) => comment.type !== "Shebang");
+  const head = comments[first];
+  if (head === undefined) return [];
+  const start = first === 0 ? 0 : (comments[first - 1]?.end ?? 0);
+  if (sourceText.slice(start, head.start).trim().length > 0) return [];
+  const header = [head];
+  if (head.type === "Line") {
+    for (const comment of comments.slice(first + 1)) {
+      const previous = header.at(-1);
+      if (previous === undefined || comment.type !== "Line") break;
+      if (!nextLinePattern.test(sourceText.slice(previous.end, comment.start))) break;
+      header.push(comment);
+    }
+  }
+  return header.some((comment) => licencePattern.test(comment.value)) ? header : [];
 }
 
 function exportedLocalNames(program: ESTree.Program): ReadonlySet<string> {
@@ -119,9 +146,13 @@ function isExported(node: ESTree.Node, exportedNames: ReadonlySet<string>): bool
   );
 }
 
-function hasExportedAncestor(node: ESTree.Node, exportedNames: ReadonlySet<string>): boolean {
+function belongsToExportedDeclaration(
+  node: ESTree.Node,
+  exportedNames: ReadonlySet<string>,
+): boolean {
   let current: ESTree.Node | null = node.parent;
   while (current !== null && current.type !== "Program") {
+    if (scopeBoundaryKinds.has(current.type)) return false;
     if (isExported(current, exportedNames)) return true;
     current = current.parent;
   }
@@ -147,7 +178,7 @@ function documentsExportedApi(
   }
   if (node.start !== token.start) return false;
   if (isExported(node, exportedNames)) return true;
-  return memberKinds.has(node.type) && hasExportedAncestor(node, exportedNames);
+  return memberKinds.has(node.type) && belongsToExportedDeclaration(node, exportedNames);
 }
 
 function removalRange(sourceText: string, comment: Comment): [number, number] {
@@ -241,14 +272,18 @@ export const noCommentsRule = defineRule({
         const marker = safetyPattern();
         const allowedByOption = allowed();
 
-        comments.forEach((comment, index) => {
-          if (comment.type === "Shebang") return;
-          if (isDirective(comment)) return;
-          if (isLicenceHeader(sourceCode.text, comment, comments.slice(0, index))) return;
+        const header = new Set(licenceHeader(sourceCode.text, comments));
+
+        for (const comment of comments) {
+          if (comment.type === "Shebang") continue;
+          if (isDirective(comment)) continue;
+          if (header.has(comment)) continue;
           const hasMarker = marker.test(comment.value);
-          if (hasMarker && justifying.has(comment.start)) return;
-          if (allowedByOption.some((pattern) => pattern.test(comment.value))) return;
-          if (documentsExportedApi(sourceCode, comment, exportedNames)) return;
+          if (hasMarker && justifying.has(comment.start)) continue;
+          if (!hasMarker) {
+            if (allowedByOption.some((pattern) => pattern.test(comment.value))) continue;
+            if (documentsExportedApi(sourceCode, comment, exportedNames)) continue;
+          }
           context.report({
             loc: comment.loc,
             messageId: hasMarker ? "unattachedMarker" : "comment",
@@ -260,7 +295,7 @@ export const noCommentsRule = defineRule({
               },
             ],
           });
-        });
+        }
       },
     };
   },
