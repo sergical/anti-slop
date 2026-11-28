@@ -4,6 +4,9 @@
 
 Opinionated Oxlint rules that reject low-evidence and low-signal TypeScript and JavaScript patterns.
 
+> [!IMPORTANT]
+> **Prefer [`cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config) over anti-slop.** It has adopted most of anti-slop's rules and is actively maintained by Cloudflare and the Vite team. Use anti-slop only if you specifically need something that config doesn't cover.
+
 Anti-slop is first and foremost the ruleset I use with my work, projects, and team. It reflects my preferences and taste rather than attempting to be a universal coding standard.
 
 **This project is meant to be vendored**, not treated as a fixed npm dependency. There is no official npm package. Copy the rules into your repository, read them, and change them to match your team's standards. The bundled agent skill handles the initial copy and configuration; after that, the vendored files are yours to maintain and make your own. Community-maintained forks and packages are welcome, but their compatibility and release lifecycle belong to their maintainers.
@@ -15,6 +18,12 @@ npx skills add dmmulroy/anti-slop --skill install-anti-slop
 ```
 
 Then ask your coding agent to install or configure anti-slop in the current repository. The skill copies the plugin, installs compatible Oxlint dependencies—matching an existing Oxlint version when present—merges the plugin into the existing lint configuration, enables every generic rule, and validates the result. In repositories that depend directly on Effect, it also enables the opt-in Effect rule group.
+
+### Update an existing installation
+
+Ask your agent to **update anti-slop while preserving local customizations**, optionally naming an upstream revision or selected fixes. The same skill stages incoming source separately, uses a three-way merge when the original upstream snapshot is recoverable, and otherwise ports reviewed changes conservatively. It preserves local rules and configuration, asks about conflicting policy and enabling new rules, and records provenance for future updates. It does not force-replace the vendored directory.
+
+For latest upstream, ask the agent to retrieve and identify that revision; an already-installed skill bundle may be older. The copy script itself does not fetch or merge updates.
 
 To inspect available skills first:
 
@@ -50,6 +59,9 @@ export default defineConfig({
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
   ],
   rules: {
+    "oxc/no-accumulating-spread": "error",
+    "anti-slop/no-array-filter-map": "error",
+    "anti-slop/no-reduce-accumulator-copy": "error",
     "anti-slop/no-chained-type-assertions": "error",
     "anti-slop/no-comments": "error",
     "anti-slop/no-conditional-empty-object-spread": "error",
@@ -65,6 +77,7 @@ export default defineConfig({
     "anti-slop/no-unknown-type-aliases": "error",
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
+    "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error"
   }
 });
@@ -107,7 +120,11 @@ export default defineConfig({
     }
   ],
   rules: {
-    "anti-slop-effect/no-service-constructor-imports": "error"
+    "anti-slop-effect/no-manual-effect-error-tag": "error",
+    "anti-slop-effect/no-manual-tag-comparison": "error",
+    "anti-slop-effect/no-manual-tagged-construction": "error",
+    "anti-slop-effect/no-service-constructor-imports": "error",
+    "anti-slop-effect/prefer-effect-match": "error"
   }
 });
 ```
@@ -116,6 +133,8 @@ export default defineConfig({
 
 ### Generic rules
 
+- `no-array-filter-map` — rejects adjacent eager array filter/map passes while allowing lazy iterator pipelines.
+- `no-reduce-accumulator-copy` — rejects non-spread accumulator copies inside reducers; complements native `oxc/no-accumulating-spread`.
 - `no-chained-type-assertions` — rejects nested `as` and angle-bracket assertions that fabricate evidence; chains made only of `as const` remain valid.
 - `no-comments` — rejects comments, which nothing checks, so they go stale and give the next change an excuse. Tool directives, doc comments on exported API and its members, a leading licence header, a safety marker that sits before a type assertion, and comments that match an `allow` pattern (by default a link) remain valid. It offers a suggestion that deletes the comment and has no autofix, because a comment that records a real constraint should become a type, a test or a lint rule first.
 - `no-conditional-empty-object-spread` — reports object spreads that use a conditional `{}` branch to omit fields. It intentionally has no autofix because omission is not equivalent to assigning `undefined`.
@@ -131,11 +150,16 @@ export default defineConfig({
 - `no-unknown-type-aliases` — rejects scoped and transparent generic aliases whose resolved type is `unknown`.
 - `no-unsafe-dictionary-type` — rejects dictionary value contracts based on `unknown`, `any`, `object`, `{}`, and semantic equivalents. Generic constraints such as `T extends Record<string, unknown>` are allowed.
 - `no-widen-then-assert` — rejects immutable local flows that widen known evidence to `unknown`, `any`, `object`, or a broad record and later assert it back to a narrower type.
+- `require-readable-spacing` — autofixes missing blank lines between top-level declarations, around multiline bindings, before control flow/returns, and after blocks; preserves compact groups of single-line bindings, imports, and overload signatures.
 - `require-safety-comment-for-type-assertion` — requires each non-const assertion to have a nearby, non-empty invariant justification. Marker prefixes are configurable and default to `SAFETY`.
 
 ### Effect rules
 
+- `no-manual-effect-error-tag` — rejects manual `_tag` comparisons and switches inside broad `Effect.catch`, `Effect.catchAll`, and `Effect.catchIf` handlers in favor of tagged error handlers.
+- `no-manual-tag-comparison` — rejects direct `_tag` comparisons and `_tag` switches in favor of `Match`, `Predicate.isTagged`, or tagged-enum matching.
+- `no-manual-tagged-construction` — rejects literal `_tag` object construction in favor of Schema, tagged class/error, or `Data.taggedEnum` constructors. `Match.when` and `Match.not` patterns remain allowed.
 - `no-service-constructor-imports` — rejects named `make<CapabilityName>` imports from relative project modules outside `*.test.*` and `*.spec.*` files. Runtime callers should import the owning Layer and yield the contextual service instead. Package and path-alias imports, default imports, and static constructors such as `WorkspaceName.make` are outside the rule.
+- `prefer-effect-match` — rejects chained literal ternaries over the same value in favor of Effect's `Match` API.
 
 ### Analysis boundaries
 
@@ -144,6 +168,54 @@ The rules use Oxlint's ESTree and lexical-scope APIs rather than a TypeScript ty
 ## Violation examples
 
 Each snippet below is rejected by the named rule.
+
+### `no-array-filter-map`
+
+```ts
+const users: User[] = loadUsers();
+const emails = users.filter(user => user.active).map(user => user.email);
+const found = users.map(lookup).filter(value => value !== undefined);
+```
+
+Prefer lazy iterator helpers where the target runtime supports them:
+
+```ts
+const emails = users.values()
+  .filter(user => user.active)
+  .map(user => user.email)
+  .toArray();
+```
+
+A single `flatMap(user => user.active ? [user.email] : [])` or a reducer that pushes into a fresh local array is also allowed. Iterator helpers avoid intermediate arrays and per-item wrapper arrays, but are not guaranteed to be faster. Check runtime support; TypeScript library declarations do not polyfill them.
+
+This AST/scope rule recognizes array literals, direct array/tuple annotations, immutable local aliases, and supported array-preserving method chains. Unknown receivers (including imported factory results and unannotated parameters), type aliases, and property-based array types are not inferred. Iterator pipelines are not flagged. Both `filter().map()` and `map().filter()` are covered, regardless of predicate. There is no autofix: callback ordering, indexes, `thisArg`, sparse arrays, and truthiness filtering must be reviewed before changing APIs.
+
+### `no-reduce-accumulator-copy`
+
+```ts
+items.reduce((acc, item) => Object.assign({}, acc, { [item.id]: item }), {});
+items.reduce((acc, item) => acc.concat([item]), []);
+items.reduce((acc, item) => {
+  const next = acc.slice();
+  next.push(item);
+  return next;
+}, []);
+```
+
+Instead, mutate a fresh, locally owned accumulator and return it:
+
+```ts
+items.reduce((acc, item) => {
+  acc.push(item);
+  return acc;
+}, []);
+```
+
+`Object.assign(acc, item)` is also allowed. Copying individual input items is not copying accumulated state.
+
+The rule covers inline `reduce`/`reduceRight` callbacks, including index parameters, and immutable local accumulator aliases. It detects global `Object.assign` with an object-literal target and the accumulator as a source, global `Array.from(acc)`, and array accumulator calls to `concat`, `slice`, `toSpliced`, `toSorted`, `toReversed`, and `with`. Array copy methods require local array evidence for the initial value so string concatenation and unknown custom collections are not flagged. Like the native rule, reducer method names are syntactic evidence, not proof of the receiver's runtime type. Named callbacks, nested functions, indirect copy helpers, nested accumulator properties, and reassigned aliases are outside its scope. Copying a bounded accumulator is not necessarily quadratic, but these patterns are rejected because growing accumulators can be.
+
+Enable native `oxc/no-accumulating-spread` alongside it for array/object spreads in reducers and supported loops. Neither rule proves that every possible quadratic reduction is absent. No automatic mutation rewrite is provided because accumulator ownership cannot be established syntactically.
 
 ### `no-chained-type-assertions`
 
@@ -280,6 +352,64 @@ import { makeIssueService } from "./issue-service.ts";
 
 Import the owning Layer and yield `IssueService` instead. Focused `*.test.*` and `*.spec.*` files may import the constructor directly.
 
+### Effect: tagged values and matching
+
+Direct tag checks are rejected by `no-manual-tag-comparison`:
+
+```ts
+if (result._tag === "Ready") useReady(result);
+```
+
+Use `Predicate.isTagged` for a predicate or `Match` for branching:
+
+```ts
+if (Predicate.isTagged("Ready")(result)) useReady(result);
+```
+
+Literal tag objects are rejected by `no-manual-tagged-construction`:
+
+```ts
+const result = { _tag: "Ready", value };
+```
+
+Use the existing Schema, tagged class/error, or `Data.taggedEnum` constructor instead, such as `Ready.make({ value })`. Object patterns passed directly to `Match.when` and `Match.not` remain allowed.
+
+Manual tag branching in broad catch handlers is rejected by `no-manual-effect-error-tag`:
+
+```ts
+program.pipe(
+  Effect.catch((error) =>
+    error._tag === "NotFound" ? recover : Effect.fail(error)
+  )
+);
+```
+
+Use the selective error operator:
+
+```ts
+program.pipe(Effect.catchTag("NotFound", () => recover));
+```
+
+For a tagged `error.reason`, use `Effect.catchReason` or `Effect.catchReasons`.
+
+Repeated literal ternaries over the same value are rejected by `prefer-effect-match`:
+
+```ts
+const label = kind === "a" ? "A" : kind === "b" ? "B" : "Other";
+```
+
+Use `Match`:
+
+```ts
+const label = Match.value(kind).pipe(
+  Match.when("a", () => "A"),
+  Match.when("b", () => "B"),
+  Match.orElse(() => "Other")
+);
+```
+
+These rules are syntactic. They recognize direct `Effect.catch*` and `Match.when`/`Match.not` calls under those exact identifiers and do not resolve import aliases or verify that similarly named objects came from Effect. `prefer-effect-match` compares the source text of the repeatedly tested expression; it does not infer its type or prove exhaustiveness.
+
 ### `no-unknown-parameters`
 
 ```ts
@@ -317,6 +447,20 @@ const loaded: User = loadUser();
 const stored: unknown = loaded;
 const user = stored as User;
 ```
+
+### `require-readable-spacing`
+
+```ts
+export const first = 1;
+/** Documentation stays attached to second. */
+export const second = 2;
+```
+
+Autofix inserts a blank line before the documentation. Adjacent single-line variable declarations stay grouped at any scope, including exported bindings at module scope; a binding that carries its own leading comment starts a new group, as `second` does above. Multiline bindings and control-flow boundaries receive spacing. Adjacent function overload signatures and their implementation remain grouped. Existing blank lines are never removed. The rule takes no options; edit the vendored policy if your team's preferences differ.
+
+Run `oxlint --fix` (or `vp lint --fix`), then your formatter, then lint again. The rule inserts whitespace only; it does not add braces, wrap expressions, sort imports, or infer every logical group. Keep indentation and wrapping with the formatter rather than enabling a competing stylistic preset.
+
+The comment-aware engine is [vendored from ESLint Stylistic](src/vendor/eslint-stylistic/UPSTREAM.md) under MIT. Copy its `LICENSE` and provenance along with the code; no third-party plugin dependency is needed.
 
 ### `require-safety-comment-for-type-assertion`
 
