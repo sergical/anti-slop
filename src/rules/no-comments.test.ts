@@ -32,6 +32,9 @@ tester.run("anti-slop/no-comments", noCommentsRule, {
     "/**\n * @jest-environment jsdom\n */\nconst count = 1;",
     '/* eslint "no-console": "off" */\nconsole.log(1);',
     "// prettier-ignore\nconst grid = [1, 0, 0, 1];",
+    "/* MIT License */\nconst count = 1;",
+    "// deno-lint-ignore no-explicit-any -- The SDK doesn't publish types.\nconst result: any = load();",
+    "export function load(options: {\n  /** Milliseconds before giving up. */\n  timeout: number;\n}) {}",
     "export const api = {\n  /** Returns the current status. */\n  status() {\n    return 1;\n  },\n};",
     "// SAFETY: The parser checked the brand.\nconst id = value as UserId;",
     "// Safari drops this event: https://bugs.webkit.org/show_bug.cgi?id=1\nconst count = 1;",
@@ -83,6 +86,18 @@ tester.run("anti-slop/no-comments", noCommentsRule, {
     {
       code: "export function run() {\n  interface Internal {\n    /** A local member. */\n    id: string;\n  }\n}",
       errors: [error],
+    },
+    {
+      code: "export const client = createClient({\n  /** Try again once. */\n  retries: 1,\n});",
+      errors: [error],
+    },
+    {
+      code: "export const make = () => ({\n  /** A value built per call. */\n  count: 1,\n});",
+      errors: [error],
+    },
+    {
+      code: "// Copyright 2026 Example\n// SAFETY: The value is validated.\nconst count = 1;",
+      errors: [{ messageId: "unattachedMarker" }],
     },
     {
       code: "// SAFETY: https://example.com/why\nconst count = 1;",

@@ -19,7 +19,7 @@ const directivePatterns: readonly RegExp[] = [
   /^@ts-(?:expect-error|ignore|check|nocheck)\b/u,
   /^(?:prettier-ignore(?:-start|-end)?|oxfmt-ignore|dprint-ignore(?:-file)?|@vite-ignore)$/u,
   /^biome-ignore(?:-all|-start|-end)?\s+(?:lint|format|assist|syntax)\b/u,
-  /^deno-(?:lint|fmt)-ignore(?:-file)?(?:\s+[\w-]+)*$/u,
+  /^deno-(?:lint|fmt)-ignore(?:-file)?(?:\s+[\w-]+)*(?:\s+--\s.*)?$/u,
   /^(?:v8|c8|istanbul) ignore (?:next|start|stop|file|if|else)\b/u,
   /^node:coverage (?:disable|enable|ignore next)\b/u,
   /^@(?:vitest|jest)-environment\b/u,
@@ -36,7 +36,8 @@ const blockOnlyDirectivePatterns: readonly RegExp[] = [
 
 const tripleSlashDirective = /^\/\s*<(?:reference|amd-module|amd-dependency)\b/u;
 
-const licencePattern = /\bcopyright\b|©|SPDX-License-Identifier:|@licen[cs]e\b|\blicen[cs]ed under\b/iu;
+const licencePattern =
+  /\bcopyright\b|©|SPDX-License-Identifier:|@licen[cs]e\b|\blicen[cs]ed under\b|\b(?:MIT|ISC|Apache|BSD|Mozilla Public|General Public|MPL|[AL]?GPL)\b[^\n]*\blicen[cs]e\b/iu;
 
 const nextLinePattern = /^\r?\n[ \t]*$/u;
 
@@ -61,10 +62,9 @@ const memberKinds = new Set([
 ]);
 
 const scopeBoundaryKinds = new Set([
-  "ArrowFunctionExpression",
   "BlockStatement",
-  "FunctionDeclaration",
-  "FunctionExpression",
+  "CallExpression",
+  "NewExpression",
   "StaticBlock",
 ]);
 
@@ -150,10 +150,15 @@ function belongsToExportedDeclaration(
   node: ESTree.Node,
   exportedNames: ReadonlySet<string>,
 ): boolean {
+  let child = node;
   let current: ESTree.Node | null = node.parent;
   while (current !== null && current.type !== "Program") {
     if (scopeBoundaryKinds.has(current.type)) return false;
+    if ("body" in current && current.body === child && current.type.includes("Function")) {
+      return false;
+    }
     if (isExported(current, exportedNames)) return true;
+    child = current;
     current = current.parent;
   }
   return false;
@@ -277,10 +282,10 @@ export const noCommentsRule = defineRule({
         for (const comment of comments) {
           if (comment.type === "Shebang") continue;
           if (isDirective(comment)) continue;
-          if (header.has(comment)) continue;
           const hasMarker = marker.test(comment.value);
           if (hasMarker && justifying.has(comment.start)) continue;
           if (!hasMarker) {
+            if (header.has(comment)) continue;
             if (allowedByOption.some((pattern) => pattern.test(comment.value))) continue;
             if (documentsExportedApi(sourceCode, comment, exportedNames)) continue;
           }
