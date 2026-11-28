@@ -146,6 +146,18 @@ function isExported(node: ESTree.Node, exportedNames: ReadonlySet<string>): bool
   );
 }
 
+function isObjectFreezeCall(node: ESTree.Node): boolean {
+  return (
+    node.type === "CallExpression" &&
+    node.callee.type === "MemberExpression" &&
+    !node.callee.computed &&
+    node.callee.object.type === "Identifier" &&
+    node.callee.object.name === "Object" &&
+    node.callee.property.type === "Identifier" &&
+    node.callee.property.name === "freeze"
+  );
+}
+
 function belongsToExportedDeclaration(
   node: ESTree.Node,
   exportedNames: ReadonlySet<string>,
@@ -153,7 +165,7 @@ function belongsToExportedDeclaration(
   let child = node;
   let current: ESTree.Node | null = node.parent;
   while (current !== null && current.type !== "Program") {
-    if (scopeBoundaryKinds.has(current.type)) return false;
+    if (scopeBoundaryKinds.has(current.type) && !isObjectFreezeCall(current)) return false;
     if ("body" in current && current.body === child && current.type.includes("Function")) {
       return false;
     }

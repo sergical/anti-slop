@@ -33,6 +33,7 @@ tester.run("anti-slop/no-comments", noCommentsRule, {
     '/* eslint "no-console": "off" */\nconsole.log(1);',
     "// prettier-ignore\nconst grid = [1, 0, 0, 1];",
     "/* MIT License */\nconst count = 1;",
+    "export const Status = Object.freeze({\n  /** Waiting for a worker. */\n  Pending: 0,\n});",
     "// deno-lint-ignore no-explicit-any -- The SDK doesn't publish types.\nconst result: any = load();",
     "export function load(options: {\n  /** Milliseconds before giving up. */\n  timeout: number;\n}) {}",
     "export const api = {\n  /** Returns the current status. */\n  status() {\n    return 1;\n  },\n};",
